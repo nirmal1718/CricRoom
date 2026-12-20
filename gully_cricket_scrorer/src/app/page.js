@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useSession, signIn } from 'next-auth/react';
@@ -41,7 +41,7 @@ import {
 } from '@/lib/cricketStore';
 import { speakCommentary } from '@/lib/tts';
 
-export default function HomePage() {
+function HomeContent() {
   const { data: session } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1286,5 +1286,13 @@ export default function HomePage() {
         <PlayerProfileModal playerName={selectedPlayer} onClose={() => setSelectedPlayer(null)} />
       )}
     </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-slate-100" />}>
+      <HomeContent />
+    </Suspense>
   );
 }
