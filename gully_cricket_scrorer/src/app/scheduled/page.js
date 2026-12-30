@@ -53,7 +53,7 @@ export default function ScheduledPage() {
         localStorage.getItem('cric_mgmt_room_v1') ||
         localStorage.getItem('cric_mgmt_tourney_room_v1');
       if (!roomCode) return;
-      const socket = io({ transports: ['websocket', 'polling'] });
+      const socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || undefined, { path: '/api/socket', transports: ['websocket', 'polling'] });
       socket.on('connect', () => {
         socket.emit('schedule-update', {
           roomCode,
@@ -191,7 +191,7 @@ export default function ScheduledPage() {
         localStorage.getItem('cric_mgmt_room_v1') ||
         localStorage.getItem('cric_mgmt_tourney_room_v1');
       if (!roomCode) return;
-      const socket = io({ transports: ['websocket', 'polling'] });
+      const socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || undefined, { path: '/api/socket', transports: ['websocket', 'polling'] });
       socket.on('connect', () => {
         socket.emit('schedule-update', {
           roomCode,

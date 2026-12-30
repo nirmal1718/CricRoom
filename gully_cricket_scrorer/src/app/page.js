@@ -110,7 +110,7 @@ function HomeContent() {
       if (savedRoom) {
         setActiveRoomCode(savedRoom);
         if (!socketRef.current) {
-          const socket = io({ path: '/api/socket' });
+          const socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || undefined, { path: '/api/socket' });
           socketRef.current = socket;
           socket.on('connect', () => {
             socket.emit('join-room', { roomCode: savedRoom, isHost: true });
@@ -241,7 +241,7 @@ function HomeContent() {
     if (existingCode) {
       setActiveRoomCode(existingCode);
       if (!socketRef.current) {
-        const socket = io({ path: '/api/socket' });
+        const socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || undefined, { path: '/api/socket' });
         socketRef.current = socket;
         socket.on('connect', () => {
           socket.emit('join-room', { roomCode: existingCode, isHost: true });
@@ -270,7 +270,7 @@ function HomeContent() {
           localStorage.setItem('cric_mgmt_tourney_room_v1', code);
         }
         setMatch((prev) => (prev ? { ...prev, roomCode: code } : prev));
-        const socket = io({ path: '/api/socket' });
+        const socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || undefined, { path: '/api/socket' });
         socketRef.current = socket;
         socket.on('connect', () => {
           socket.emit('join-room', { roomCode: code, isHost: true });

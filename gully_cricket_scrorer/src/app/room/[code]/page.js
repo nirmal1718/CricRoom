@@ -80,7 +80,7 @@ export default function LiveRoomPage() {
         setMatchState(data.room.matchState || {});
         setLoading(false);
 
-        socket = io({ path: '/api/socket' });
+        socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || undefined, { path: '/api/socket' });
         socket.on('connect', () => {
           socket.emit('join-room', roomCode);
         });
