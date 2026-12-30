@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Startmatch from '@/components/Startmatch';
@@ -30,7 +30,9 @@ export default function MatchSetupPage() {
     <div className="min-h-screen bg-slate-100 text-slate-900">
       <Navbar />
       <main className="w-full px-4 sm:px-8 py-6">
-        <Startmatch onStartMatch={handleStartMatch} initialMode={mode} />
+        <Suspense fallback={null}>
+          <Startmatch onStartMatch={handleStartMatch} initialMode={mode} />
+        </Suspense>
       </main>
     </div>
   );
