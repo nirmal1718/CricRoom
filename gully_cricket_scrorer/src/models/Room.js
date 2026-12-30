@@ -27,6 +27,15 @@ const RoomSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    matchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Match',
+      default: null,
+    },
+    members: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
+    },
     matchState: {
       type: mongoose.Schema.Types.Mixed,
       default: {},

@@ -52,6 +52,7 @@ export function createInnings(battingTeam, bowlingTeam, opener1, opener2, openin
 export function createMatch({
   matchMode = 'normal',
   tournamentName = '',
+  playoffStage = '',
   format = 'T20',
   overs = 20,
   maxOversPerBowler = 4,
@@ -77,6 +78,7 @@ export function createMatch({
     createdAt: new Date().toISOString(),
     matchMode,
     tournamentName: matchMode === 'tournament' ? tournamentName.trim() || 'Default Tournament' : '',
+    playoffStage,
     format,
     overs,
     maxOversPerBowler,

@@ -12,19 +12,25 @@ const MainScore = ({
   finover = 6,
   netrunrate = 0,
   inning = '1st INNING',
+  playoffStage = '',
 }) => {
   return (
-    <div className="bg-green-500 text-white rounded-xl shadow-md p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <span className="bg-green-700/80 text-xs font-bold px-2.5 py-1 rounded-full uppercase tracking-wide">
+    <div className="bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 text-white rounded-2xl shadow-xl border border-emerald-500/30 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="flex items-center gap-2.5">
+          <span className="bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
             {inning}
           </span>
-          <span className="text-xs sm:text-sm text-green-100 font-medium">
-            {batteam} vs {bowlteam}
+          <span className="text-xs sm:text-sm text-slate-200 font-semibold">
+            {batteam} <span className="text-slate-400 font-normal">vs</span> {bowlteam}
           </span>
         </div>
-        <span className="text-xs sm:text-sm bg-white/20 px-2.5 py-1 rounded-md font-semibold">
+        {playoffStage && (
+          <span className="bg-amber-500/90 text-white text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full shadow-sm">
+            {playoffStage}
+          </span>
+        )}
+        <span className="text-xs sm:text-sm bg-white/10 border border-white/15 px-3 py-1 rounded-lg font-semibold text-emerald-200">
           Overs: {over}.{overballs} / {finover}
         </span>
       </div>

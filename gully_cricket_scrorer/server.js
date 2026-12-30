@@ -31,19 +31,41 @@ app.prepare().then(() => {
     },
   });
 
+  const getViewerCount = (code, excludeSocketId = null) => {
+    const room = io.sockets.adapter.rooms.get(code);
+    if (!room) return 0;
+    let count = 0;
+    for (const id of room) {
+      if (id === excludeSocketId) continue;
+      const s = io.sockets.sockets.get(id);
+      if (s && !s.data?.isHost) {
+        count++;
+      }
+    }
+    return count;
+  };
+
   io.on('connection', (socket) => {
-    socket.on('join-room', (roomCode) => {
+    socket.on('join-room', (payload) => {
+      const roomCode = typeof payload === 'string' ? payload : payload?.roomCode;
+      const isHost = typeof payload === 'object' ? Boolean(payload?.isHost) : false;
       if (!roomCode) return;
       const code = String(roomCode).toUpperCase();
+      socket.data.isHost = isHost;
       socket.join(code);
-      const roomSize = io.sockets.adapter.rooms.get(code)?.size || 1;
-      io.to(code).emit('viewer-count', Math.max(0, roomSize - 1));
+      io.to(code).emit('viewer-count', getViewerCount(code));
     });
 
     socket.on('score-update', ({ roomCode, matchState }) => {
       if (!roomCode || !matchState) return;
       const code = String(roomCode).toUpperCase();
       socket.to(code).emit('score-update', matchState);
+    });
+
+    socket.on('schedule-update', ({ roomCode, tournamentSchedule }) => {
+      if (!roomCode || !tournamentSchedule) return;
+      const code = String(roomCode).toUpperCase();
+      socket.to(code).emit('schedule-update', { tournamentSchedule });
     });
 
     socket.on('voice-chunk', ({ roomCode, audio }) => {
@@ -55,8 +77,7 @@ app.prepare().then(() => {
     socket.on('disconnecting', () => {
       for (const roomCode of socket.rooms) {
         if (roomCode !== socket.id) {
-          const currentSize = io.sockets.adapter.rooms.get(roomCode)?.size || 1;
-          io.to(roomCode).emit('viewer-count', Math.max(0, currentSize - 2));
+          io.to(roomCode).emit('viewer-count', getViewerCount(roomCode, socket.id));
         }
       }
     });

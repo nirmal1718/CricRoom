@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
@@ -24,9 +24,23 @@ export default function LiveRoomPage() {
   const [error, setError] = useState('');
   const [viewerCount, setViewerCount] = useState(1);
   const [audioEnabled, setAudioEnabled] = useState(false);
+  const [manualAudioEnabled, setManualAudioEnabled] = useState(false);
+  const manualAudioRef = useRef(false);
+  const manualAudioElRef = useRef(null);
+  useEffect(() => {
+    manualAudioRef.current = manualAudioEnabled;
+  }, [manualAudioEnabled]);
   const [viewerTab, setViewerTab] = useState('scorer'); // 'scorer' | 'scoreboard' | 'schedule' | 'table'
   const [scoreboardTab, setScoreboardTab] = useState(0);
   const lastSpokenIdRef = React.useRef('');
+
+  useEffect(() => {
+    if (matchState && typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('cric_mgmt_viewer_match_v1', JSON.stringify(matchState));
+      } catch {}
+    }
+  }, [matchState]);
 
   useEffect(() => {
     if (!audioEnabled) return;
@@ -39,6 +53,16 @@ export default function LiveRoomPage() {
 
   useEffect(() => {
     if (!roomCode || status !== 'authenticated') return;
+
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = localStorage.getItem('cric_mgmt_viewer_match_v1');
+        if (cached) {
+          setMatchState(JSON.parse(cached));
+          setLoading(false);
+        }
+      } catch {}
+    }
 
     let cancelled = false;
     let socket;
@@ -63,22 +87,17 @@ export default function LiveRoomPage() {
         socket.on('score-update', (updatedState) => {
           setMatchState(updatedState);
         });
-        socket.on('viewer-count', (count) => {
-          setViewerCount(count);
-        });
-        socket.on('voice-chunk', (audioDataUrl) => {
-          if (audioDataUrl) {
-            const audio = new Audio(audioDataUrl);
-            audio.play().catch(() => {});
-          }
+
+        socket.on('schedule-update', ({ tournamentSchedule }) => {
+          setMatchState((prev) => (prev ? { ...prev, tournamentSchedule } : prev));
         });
         socket.on('viewer-count', (count) => {
           setViewerCount(count);
         });
         socket.on('voice-chunk', (audioDataUrl) => {
-          if (audioDataUrl) {
-            const audio = new Audio(audioDataUrl);
-            audio.play().catch(() => {});
+          if (audioDataUrl && manualAudioRef.current && manualAudioElRef.current) {
+            manualAudioElRef.current.src = audioDataUrl;
+            manualAudioElRef.current.play().catch(() => {});
           }
         });
       } catch (err) {
@@ -131,9 +150,20 @@ export default function LiveRoomPage() {
     );
   }
 
+  const viewerTabs = [
+    { id: 'scorer', label: 'Scorer', active: viewerTab === 'scorer', onClick: () => setViewerTab('scorer') },
+    { id: 'scoreboard', label: 'Scoreboard', active: viewerTab === 'scoreboard', onClick: () => setViewerTab('scoreboard') },
+    ...(matchState?.matchMode === 'tournament'
+      ? [
+          { id: 'schedule', label: 'Schedule', active: viewerTab === 'schedule', onClick: () => setViewerTab('schedule') },
+          { id: 'table', label: 'Matches & Table', active: viewerTab === 'table', onClick: () => setViewerTab('table') },
+        ]
+      : []),
+  ];
+
   return (
     <div className="min-h-screen bg-gray-100 pb-10">
-      <Navbar />
+      <Navbar viewerTabs={viewerTabs} />
 
       <div className="bg-green-900 text-white px-3 sm:px-6 py-2.5 shadow-inner">
         <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
@@ -150,11 +180,12 @@ export default function LiveRoomPage() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <span className="flex items-center gap-1 text-green-200 mr-1">
               <Users className="w-3.5 h-3.5" />
               {viewerCount} watching
             </span>
+            <div className="hidden md:flex items-center gap-2">
             <button
               type="button"
               onClick={() => setViewerTab('scorer')}
@@ -195,6 +226,7 @@ export default function LiveRoomPage() {
                 </button>
               </>
             )}
+            </div>
           </div>
         </div>
       </div>
@@ -220,18 +252,29 @@ export default function LiveRoomPage() {
               {matchState.tournamentName || 'Tournament'} — Match Schedule
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {(matchState.tournamentSchedule || []).map((m) => {
+              {(matchState.tournamentSchedule || []).map((m, idx) => {
                 const hist = matchState.tournamentHistory || [];
-                const isDone = hist.some(
-                  (h) =>
-                    (h.teamA?.name?.trim().toLowerCase() === m.teamA.trim().toLowerCase() &&
-                      h.teamB?.name?.trim().toLowerCase() === m.teamB.trim().toLowerCase()) ||
-                    (h.teamA?.name?.trim().toLowerCase() === m.teamB.trim().toLowerCase() &&
-                      h.teamB?.name?.trim().toLowerCase() === m.teamA.trim().toLowerCase())
-                );
+                const pairMatches = (a1, b1, a2, b2) => {
+                  const x1 = (a1 || '').trim().toLowerCase();
+                  const y1 = (b1 || '').trim().toLowerCase();
+                  const x2 = (a2 || '').trim().toLowerCase();
+                  const y2 = (b2 || '').trim().toLowerCase();
+                  return (x1 === x2 && y1 === y2) || (x1 === y2 && y1 === x2);
+                };
+                const occurrenceInSchedule = (matchState.tournamentSchedule || [])
+                  .slice(0, idx + 1)
+                  .filter((sm) => pairMatches(sm.teamA, sm.teamB, m.teamA, m.teamB)).length;
+                const completedCountForPair = hist.filter(
+                  (h) => !h.rematched && pairMatches(h.teamA?.name, h.teamB?.name, m.teamA, m.teamB)
+                ).length;
+                const isDone = completedCountForPair >= occurrenceInSchedule;
                 const isLive =
-                  (matchState.batteam === m.teamA && matchState.bowlteam === m.teamB) ||
-                  (matchState.batteam === m.teamB && matchState.bowlteam === m.teamA);
+                  !isDone &&
+                  !matchState.completed &&
+                  (matchState.scheduleMatchNo != null
+                    ? Number(matchState.scheduleMatchNo) === Number(m.matchNo)
+                    : occurrenceInSchedule === completedCountForPair + 1 &&
+                      pairMatches(matchState.batteam, matchState.bowlteam, m.teamA, m.teamB));
                 return (
                   <div
                     key={m.matchNo}
@@ -271,11 +314,12 @@ export default function LiveRoomPage() {
                 };
                 (matchState.tournamentTeams || []).forEach((t) => ensure(t));
                 (matchState.tournamentHistory || []).forEach((m) => {
+                  if (m.playoffStage) return;
                   const tA = ensure(m.teamA?.name || 'Team A');
                   const tB = ensure(m.teamB?.name || 'Team B');
                   tA.played += 1;
                   tB.played += 1;
-                  if (m.result?.includes('Tied')) {
+                  if (m.result?.includes('Tied') || m.result?.includes('No Result')) {
                     tA.tied += 1; tB.tied += 1; tA.points += 1; tB.points += 1;
                   } else if (m.result?.startsWith(tA.name)) {
                     tA.won += 1; tA.points += 2; tB.lost += 1;
@@ -308,6 +352,7 @@ export default function LiveRoomPage() {
                           <th className="py-2 px-3 text-center">L</th>
                           <th className="py-2 px-3 text-center">T</th>
                           <th className="py-2 px-3 text-center">PTS</th>
+                          <th className="py-2 px-3 text-center">NRR</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -319,6 +364,9 @@ export default function LiveRoomPage() {
                             <td className="py-2 px-3 text-center text-red-500">{r.lost}</td>
                             <td className="py-2 px-3 text-center">{r.tied}</td>
                             <td className="py-2 px-3 text-center font-bold">{r.points}</td>
+                            <td className={`py-2 px-3 text-center font-mono text-xs font-semibold ${r.nrr >= 0 ? 'text-green-700' : 'text-red-600'}`}>
+                              {r.nrr >= 0 ? `+${r.nrr.toFixed(3)}` : r.nrr.toFixed(3)}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -326,6 +374,105 @@ export default function LiveRoomPage() {
                   </div>
                 );
               })()}
+            </div>
+
+            {/* Orange Cap & Purple Cap */}
+            {(() => {
+              const batMap = {};
+              const bowlMap = {};
+              (matchState.tournamentHistory || []).forEach((m) => {
+                m.innings?.forEach((inn) => {
+                  inn.battingCard?.forEach((b) => {
+                    if (!batMap[b.name]) batMap[b.name] = { name: b.name, team: inn.battingTeam, runs: 0 };
+                    batMap[b.name].runs += b.runs || 0;
+                  });
+                  inn.bowlingCard?.forEach((bw) => {
+                    if (!bowlMap[bw.name]) bowlMap[bw.name] = { name: bw.name, team: inn.bowlingTeam, wickets: 0 };
+                    bowlMap[bw.name].wickets += bw.wickets || 0;
+                  });
+                });
+              });
+              const topBat = Object.values(batMap).filter((p) => p.runs > 0).sort((a, b) => b.runs - a.runs).slice(0, 5);
+              const topBowl = Object.values(bowlMap).filter((p) => p.wickets > 0).sort((a, b) => b.wickets - a.wickets).slice(0, 5);
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+                    <h3 className="font-bold text-xs uppercase tracking-wider text-orange-600 mb-3">Orange Cap (Most Runs)</h3>
+                    {topBat.length === 0 ? (
+                      <p className="text-xs text-slate-400">No batting stats recorded yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {topBat.map((p, idx) => (
+                          <div key={p.name} className="flex items-center justify-between text-sm py-1 border-b border-slate-100 last:border-0">
+                            <div>
+                              <span className="font-bold text-slate-400 mr-2">#{idx + 1}</span>
+                              <Link href={`/player/${encodeURIComponent(p.name)}`} className="font-semibold hover:underline">
+                                {p.name}
+                              </Link>
+                              <span className="text-xs text-slate-400 ml-1.5">({p.team})</span>
+                            </div>
+                            <span className="font-bold text-orange-600">{p.runs} runs</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+                    <h3 className="font-bold text-xs uppercase tracking-wider text-purple-600 mb-3">Purple Cap (Most Wickets)</h3>
+                    {topBowl.length === 0 ? (
+                      <p className="text-xs text-slate-400">No bowling stats recorded yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {topBowl.map((p, idx) => (
+                          <div key={p.name} className="flex items-center justify-between text-sm py-1 border-b border-slate-100 last:border-0">
+                            <div>
+                              <span className="font-bold text-slate-400 mr-2">#{idx + 1}</span>
+                              <Link href={`/player/${encodeURIComponent(p.name)}`} className="font-semibold hover:underline">
+                                {p.name}
+                              </Link>
+                              <span className="text-xs text-slate-400 ml-1.5">({p.team})</span>
+                            </div>
+                            <span className="font-bold text-purple-600">{p.wickets} wkts</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Tournament Matches */}
+            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+              <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500">
+                Tournament Matches ({(matchState.tournamentHistory || []).length})
+              </h3>
+              {(matchState.tournamentHistory || []).length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-3">No completed tournament matches yet.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {matchState.tournamentHistory.map((m) => (
+                    <div key={m.id} className="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-2">
+                      <div className="flex justify-between text-xs text-slate-500">
+                        <span>{m.format} • {m.venue}</span>
+                        <span>{new Date(m.createdAt).toLocaleDateString()}</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {m.innings?.map((inn, i) => (
+                          <div key={i} className="bg-white rounded-md px-3 py-1.5 border border-slate-200 flex justify-between text-sm">
+                            <span className="font-semibold">{inn.battingTeam}</span>
+                            <span className="font-bold">{inn.runs}/{inn.wickets}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex justify-between text-xs">
+                        <span className="font-bold text-green-700">{m.result}</span>
+                        {m.manOfTheMatch && <span className="text-amber-700 font-medium">MoM: {m.manOfTheMatch}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ) : viewerTab === 'scoreboard' && matchState?.fullInnings ? (
@@ -433,6 +580,7 @@ export default function LiveRoomPage() {
               finover={matchState?.finover ?? 6}
               netrunrate={matchState?.netrunrate ?? 0}
               inning={matchState?.inning ?? '1st INNING'}
+              playoffStage={matchState?.playoffStage}
             />
 
             {matchState?.target && (
@@ -476,26 +624,59 @@ export default function LiveRoomPage() {
             )}
 
             {matchState?.status === 'completed' && (
-              <div className="bg-green-50 border-2 border-green-500 text-green-900 rounded-xl p-4 text-center font-bold text-sm">
-                Match Ended — {matchState.result}
+              <div className="bg-green-50 border-2 border-green-500 text-green-900 rounded-xl p-4 text-center font-bold text-sm space-y-1">
+                {matchState.playoffStage ? (
+                  <>
+                    <div className="text-base font-extrabold text-amber-700">
+                      {matchState.result?.split(' won ')[0]} won the {matchState.playoffStage}!
+                    </div>
+                    <div className="text-xs text-green-700">{matchState.result}</div>
+                  </>
+                ) : (
+                  <div>Match Ended — {matchState.result}</div>
+                )}
               </div>
             )}
 
             {/* Live Commentary for Viewers */}
             <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3 mt-4">
               <div className="flex items-center justify-between">
+                <audio ref={manualAudioElRef} className="hidden" />
                 <h3 className="text-xs font-bold uppercase text-slate-500">Live Commentary</h3>
-                <button
-                  type="button"
-                  onClick={() => setAudioEnabled((v) => !v)}
-                  className={`text-xs font-bold px-3 py-1 rounded-full border transition ${
-                    audioEnabled
-                      ? 'bg-green-600 text-white border-green-600'
-                      : 'bg-slate-100 text-slate-700 border-slate-300'
-                  }`}
-                >
-                  {audioEnabled ? '🔊 Listen ON' : '🔇 Listen OFF'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualAudioEnabled((v) => {
+                        const next = !v;
+                        if (next && manualAudioElRef.current) {
+                          manualAudioElRef.current.src =
+                            'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+                          manualAudioElRef.current.play().catch(() => {});
+                        }
+                        return next;
+                      });
+                    }}
+                    className={`text-xs font-bold px-3 py-1 rounded-full border transition ${
+                      manualAudioEnabled
+                        ? 'bg-red-600 text-white border-red-600'
+                        : 'bg-slate-100 text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {manualAudioEnabled ? '🎙️ Manual Commentary ON' : '🎙️ Manual Commentary OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAudioEnabled((v) => !v)}
+                    className={`text-xs font-bold px-3 py-1 rounded-full border transition ${
+                      audioEnabled
+                        ? 'bg-green-600 text-white border-green-600'
+                        : 'bg-slate-100 text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {audioEnabled ? '🔊 AI Commentary ON' : '🔇 AI Commentary OFF'}
+                  </button>
+                </div>
               </div>
               <div className="space-y-1.5 max-h-48 overflow-y-auto text-sm">
                 {(matchState?.commentary || []).length === 0 ? (
@@ -506,18 +687,29 @@ export default function LiveRoomPage() {
               {matchState.tournamentName || 'Tournament'} — Match Schedule
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {(matchState.tournamentSchedule || []).map((m) => {
+              {(matchState.tournamentSchedule || []).map((m, idx) => {
                 const hist = matchState.tournamentHistory || [];
-                const isDone = hist.some(
-                  (h) =>
-                    (h.teamA?.name?.trim().toLowerCase() === m.teamA.trim().toLowerCase() &&
-                      h.teamB?.name?.trim().toLowerCase() === m.teamB.trim().toLowerCase()) ||
-                    (h.teamA?.name?.trim().toLowerCase() === m.teamB.trim().toLowerCase() &&
-                      h.teamB?.name?.trim().toLowerCase() === m.teamA.trim().toLowerCase())
-                );
+                const pairMatches = (a1, b1, a2, b2) => {
+                  const x1 = (a1 || '').trim().toLowerCase();
+                  const y1 = (b1 || '').trim().toLowerCase();
+                  const x2 = (a2 || '').trim().toLowerCase();
+                  const y2 = (b2 || '').trim().toLowerCase();
+                  return (x1 === x2 && y1 === y2) || (x1 === y2 && y1 === x2);
+                };
+                const occurrenceInSchedule = (matchState.tournamentSchedule || [])
+                  .slice(0, idx + 1)
+                  .filter((sm) => pairMatches(sm.teamA, sm.teamB, m.teamA, m.teamB)).length;
+                const completedCountForPair = hist.filter(
+                  (h) => !h.rematched && pairMatches(h.teamA?.name, h.teamB?.name, m.teamA, m.teamB)
+                ).length;
+                const isDone = completedCountForPair >= occurrenceInSchedule;
                 const isLive =
-                  (matchState.batteam === m.teamA && matchState.bowlteam === m.teamB) ||
-                  (matchState.batteam === m.teamB && matchState.bowlteam === m.teamA);
+                  !isDone &&
+                  !matchState.completed &&
+                  (matchState.scheduleMatchNo != null
+                    ? Number(matchState.scheduleMatchNo) === Number(m.matchNo)
+                    : occurrenceInSchedule === completedCountForPair + 1 &&
+                      pairMatches(matchState.batteam, matchState.bowlteam, m.teamA, m.teamB));
                 return (
                   <div
                     key={m.matchNo}
@@ -557,11 +749,12 @@ export default function LiveRoomPage() {
                 };
                 (matchState.tournamentTeams || []).forEach((t) => ensure(t));
                 (matchState.tournamentHistory || []).forEach((m) => {
+                  if (m.playoffStage) return;
                   const tA = ensure(m.teamA?.name || 'Team A');
                   const tB = ensure(m.teamB?.name || 'Team B');
                   tA.played += 1;
                   tB.played += 1;
-                  if (m.result?.includes('Tied')) {
+                  if (m.result?.includes('Tied') || m.result?.includes('No Result')) {
                     tA.tied += 1; tB.tied += 1; tA.points += 1; tB.points += 1;
                   } else if (m.result?.startsWith(tA.name)) {
                     tA.won += 1; tA.points += 2; tB.lost += 1;
@@ -594,6 +787,7 @@ export default function LiveRoomPage() {
                           <th className="py-2 px-3 text-center">L</th>
                           <th className="py-2 px-3 text-center">T</th>
                           <th className="py-2 px-3 text-center">PTS</th>
+                          <th className="py-2 px-3 text-center">NRR</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -605,6 +799,9 @@ export default function LiveRoomPage() {
                             <td className="py-2 px-3 text-center text-red-500">{r.lost}</td>
                             <td className="py-2 px-3 text-center">{r.tied}</td>
                             <td className="py-2 px-3 text-center font-bold">{r.points}</td>
+                            <td className={`py-2 px-3 text-center font-mono text-xs font-semibold ${r.nrr >= 0 ? 'text-green-700' : 'text-red-600'}`}>
+                              {r.nrr >= 0 ? `+${r.nrr.toFixed(3)}` : r.nrr.toFixed(3)}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -612,6 +809,105 @@ export default function LiveRoomPage() {
                   </div>
                 );
               })()}
+            </div>
+
+            {/* Orange Cap & Purple Cap */}
+            {(() => {
+              const batMap = {};
+              const bowlMap = {};
+              (matchState.tournamentHistory || []).forEach((m) => {
+                m.innings?.forEach((inn) => {
+                  inn.battingCard?.forEach((b) => {
+                    if (!batMap[b.name]) batMap[b.name] = { name: b.name, team: inn.battingTeam, runs: 0 };
+                    batMap[b.name].runs += b.runs || 0;
+                  });
+                  inn.bowlingCard?.forEach((bw) => {
+                    if (!bowlMap[bw.name]) bowlMap[bw.name] = { name: bw.name, team: inn.bowlingTeam, wickets: 0 };
+                    bowlMap[bw.name].wickets += bw.wickets || 0;
+                  });
+                });
+              });
+              const topBat = Object.values(batMap).filter((p) => p.runs > 0).sort((a, b) => b.runs - a.runs).slice(0, 5);
+              const topBowl = Object.values(bowlMap).filter((p) => p.wickets > 0).sort((a, b) => b.wickets - a.wickets).slice(0, 5);
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+                    <h3 className="font-bold text-xs uppercase tracking-wider text-orange-600 mb-3">Orange Cap (Most Runs)</h3>
+                    {topBat.length === 0 ? (
+                      <p className="text-xs text-slate-400">No batting stats recorded yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {topBat.map((p, idx) => (
+                          <div key={p.name} className="flex items-center justify-between text-sm py-1 border-b border-slate-100 last:border-0">
+                            <div>
+                              <span className="font-bold text-slate-400 mr-2">#{idx + 1}</span>
+                              <Link href={`/player/${encodeURIComponent(p.name)}`} className="font-semibold hover:underline">
+                                {p.name}
+                              </Link>
+                              <span className="text-xs text-slate-400 ml-1.5">({p.team})</span>
+                            </div>
+                            <span className="font-bold text-orange-600">{p.runs} runs</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+                    <h3 className="font-bold text-xs uppercase tracking-wider text-purple-600 mb-3">Purple Cap (Most Wickets)</h3>
+                    {topBowl.length === 0 ? (
+                      <p className="text-xs text-slate-400">No bowling stats recorded yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {topBowl.map((p, idx) => (
+                          <div key={p.name} className="flex items-center justify-between text-sm py-1 border-b border-slate-100 last:border-0">
+                            <div>
+                              <span className="font-bold text-slate-400 mr-2">#{idx + 1}</span>
+                              <Link href={`/player/${encodeURIComponent(p.name)}`} className="font-semibold hover:underline">
+                                {p.name}
+                              </Link>
+                              <span className="text-xs text-slate-400 ml-1.5">({p.team})</span>
+                            </div>
+                            <span className="font-bold text-purple-600">{p.wickets} wkts</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Tournament Matches */}
+            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+              <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500">
+                Tournament Matches ({(matchState.tournamentHistory || []).length})
+              </h3>
+              {(matchState.tournamentHistory || []).length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-3">No completed tournament matches yet.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {matchState.tournamentHistory.map((m) => (
+                    <div key={m.id} className="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-2">
+                      <div className="flex justify-between text-xs text-slate-500">
+                        <span>{m.format} • {m.venue}</span>
+                        <span>{new Date(m.createdAt).toLocaleDateString()}</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {m.innings?.map((inn, i) => (
+                          <div key={i} className="bg-white rounded-md px-3 py-1.5 border border-slate-200 flex justify-between text-sm">
+                            <span className="font-semibold">{inn.battingTeam}</span>
+                            <span className="font-bold">{inn.runs}/{inn.wickets}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex justify-between text-xs">
+                        <span className="font-bold text-green-700">{m.result}</span>
+                        {m.manOfTheMatch && <span className="text-amber-700 font-medium">MoM: {m.manOfTheMatch}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ) : viewerTab === 'scoreboard' && matchState?.fullInnings ? (

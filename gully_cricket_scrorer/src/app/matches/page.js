@@ -2,17 +2,22 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
-import { getMatchHistory, clearMatchHistory, getTournaments } from '@/lib/cricketStore';
+import { getMatchHistory, clearMatchHistory, getTournaments, saveActiveMatch } from '@/lib/cricketStore';
 import { formatOvers } from '@/lib/cricketEngine';
 import { Trophy, Calendar, Award, Trash2 } from 'lucide-react';
 
 export default function MatchesPage() {
+  const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
   const [matches, setMatches] = useState([]);
   const [tournaments, setTournaments] = useState([]);
   const [activeTab, setActiveTab] = useState('tournament'); // 'tournament' | 'normal'
   const [selectedTournament, setSelectedTournament] = useState('ALL');
+  const [showPlayoffPrompt, setShowPlayoffPrompt] = useState(false);
+  const [playoffInput, setPlayoffInput] = useState(4);
+  const [playoffCount, setPlayoffCount] = useState(0);
 
   // Tournament Scheduler State
   const [numTeams, setNumTeams] = useState(4);
@@ -75,12 +80,13 @@ export default function MatchesPage() {
       });
 
     tournamentMatches.forEach((m) => {
+      if (m.playoffStage) return;
       const tA = ensure(m.teamA?.name || m.innings?.[0]?.battingTeam || 'Team A');
       const tB = ensure(m.teamB?.name || m.innings?.[0]?.bowlingTeam || 'Team B');
       tA.played += 1;
       tB.played += 1;
 
-      if (m.result?.includes('Tied')) {
+      if (m.result?.includes('Tied') || m.result?.includes('No Result')) {
         tA.tied += 1;
         tB.tied += 1;
         tA.points += 1;
@@ -122,6 +128,7 @@ export default function MatchesPage() {
     const bowlMap = {};
 
     tournamentMatches.forEach((m) => {
+      if (m.playoffStage) return;
       m.innings?.forEach((inn) => {
         inn.battingCard?.forEach((b) => {
           if (!batMap[b.name]) {
@@ -249,19 +256,40 @@ export default function MatchesPage() {
                     <th className="py-2 px-3 text-center">L</th>
                     <th className="py-2 px-3 text-center">T</th>
                     <th className="py-2 px-3 text-center">PTS</th>
+                    <th className="py-2 px-3 text-center">NRR</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {pointsTable.map((row) => (
-                    <tr key={row.name} className="hover:bg-slate-50">
-                      <td className="py-2.5 px-3 font-semibold">{row.name}</td>
-                      <td className="py-2.5 px-3 text-center">{row.played}</td>
-                      <td className="py-2.5 px-3 text-center text-green-600 font-medium">{row.won}</td>
-                      <td className="py-2.5 px-3 text-center text-red-500">{row.lost}</td>
-                      <td className="py-2.5 px-3 text-center">{row.tied}</td>
-                      <td className="py-2.5 px-3 text-center font-bold">{row.points}</td>
-                    </tr>
-                  ))}
+                  {pointsTable.map((row, idx) => {
+                    const isQualified = playoffCount > 0 && idx < playoffCount;
+                    return (
+                      <tr
+                        key={row.name}
+                        className={`transition-all duration-500 ${
+                          isQualified
+                            ? 'bg-emerald-50/90 border-l-4 border-l-emerald-500 animate-pulse'
+                            : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <td className="py-2.5 px-3 font-semibold flex items-center gap-2">
+                          <span>{row.name}</span>
+                          {isQualified && (
+                            <span className="bg-emerald-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded">
+                              Q
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">{row.played}</td>
+                        <td className="py-2.5 px-3 text-center text-green-600 font-medium">{row.won}</td>
+                        <td className="py-2.5 px-3 text-center text-red-500">{row.lost}</td>
+                        <td className="py-2.5 px-3 text-center">{row.tied}</td>
+                        <td className="py-2.5 px-3 text-center font-bold">{row.points}</td>
+                        <td className={`py-2.5 px-3 text-center font-mono text-xs font-semibold ${row.nrr >= 0 ? 'text-green-700' : 'text-red-600'}`}>
+                          {row.nrr >= 0 ? `+${row.nrr.toFixed(3)}` : row.nrr.toFixed(3)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -351,11 +379,19 @@ export default function MatchesPage() {
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-green-700">{m.result}</span>
-                    {m.manOfTheMatch && (
-                      <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full font-medium">
-                        MoM: {m.manOfTheMatch}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {m.manOfTheMatch && (
+                        <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full font-medium">
+                          MoM: {m.manOfTheMatch}
+                        </span>
+                      )}
+                      <Link
+                        href={`/scorecard?matchId=${m.id}`}
+                        className="bg-slate-800 hover:bg-slate-700 text-white px-2.5 py-1 rounded-md font-semibold transition"
+                      >
+                        Scoreboard
+                      </Link>
+                    </div>
                   </div>
                 </div>
               ))}

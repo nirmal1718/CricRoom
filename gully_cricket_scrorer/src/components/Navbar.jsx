@@ -6,18 +6,19 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useSession, signIn, signOut } from 'next-auth/react';
 import { LogIn, LogOut, Radio, Users, Menu, X } from 'lucide-react';
 
-const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = false }) => {
+const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = false, viewerTabs = null }) => {
   const { data: session, status } = useSession();
   const router = useRouter();
   const pathname = usePathname();
   const navClass = (path) =>
     `px-2.5 py-1.5 rounded-md transition ${
-      pathname === path ? 'bg-green-700 font-bold shadow-sm' : 'hover:bg-green-600'
+      pathname === path ? 'bg-green-950 font-bold shadow-sm' : 'hover:bg-green-700'
     }`;
   const [joinCode, setJoinCode] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [navMode, setNavMode] = useState('tournament');
   const [hasActiveMatch, setHasActiveMatch] = useState(false);
+  const [storedRoomCode, setStoredRoomCode] = useState('');
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -26,8 +27,15 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
         setNavMode(m);
       }
       setHasActiveMatch(Boolean(localStorage.getItem('cric_mgmt_active_match_v1')));
+      setStoredRoomCode(
+        localStorage.getItem('cric_mgmt_room_v1') ||
+          localStorage.getItem('cric_mgmt_tourney_room_v1') ||
+          ''
+      );
     }
   });
+
+  const effectiveRoomCode = activeRoomCode || storedRoomCode;
 
   const handleJoinSubmit = (e) => {
     e.preventDefault();
@@ -39,12 +47,12 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
   };
 
   return (
-    <nav className="bg-green-500 text-white shadow-md sticky top-0 z-40">
+    <nav className="bg-green-800 text-white shadow-md sticky top-0 z-40">
       <div className="w-full px-4 sm:px-8">
         <div className="flex items-center justify-between h-14 gap-4">
           {/* Brand */}
           <div className="flex items-center gap-4">
-            <Link href="/" className="font-bold text-lg sm:text-xl tracking-tight flex items-center gap-2">
+            <Link href="/" className="font-bold text-lg sm:text-xl tracking-tight flex items-center gap-2 whitespace-nowrap">
               <span>🏏</span>
               <span>Gully Cricket</span>
             </Link>
@@ -61,7 +69,7 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
               >
                 Home
               </button>
-              {!hideNavLinks && !pathname?.startsWith('/room') && (
+            {!hideNavLinks && !pathname?.startsWith('/room') && (
                 <>
                   {navMode !== 'normal' && (
                     <Link href="/tournament-setup" className={navClass('/tournament-setup')}>
@@ -98,7 +106,7 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
           </div>
 
           {/* Desktop Actions */}
-          <div className="hidden xl:flex items-center gap-2.5">
+          <div className="hidden xl:flex items-center gap-2.5 shrink-0">
             <form onSubmit={handleJoinSubmit} className="flex items-center bg-white/15 rounded-md overflow-hidden border border-white/25">
               <input
                 type="text"
@@ -120,7 +128,7 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
             {!hideNavLinks && (
               <button
                 onClick={() => {
-                  if (!hasActiveMatch && !activeRoomCode) return;
+                  if (!hasActiveMatch && !effectiveRoomCode) return;
                   if (onCreateRoom) {
                     onCreateRoom();
                   } else if (!session) {
@@ -129,12 +137,12 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
                     window.location.href = '/?golive=1';
                   }
                 }}
-                disabled={creatingRoom || (!hasActiveMatch && !activeRoomCode)}
-                title={!hasActiveMatch && !activeRoomCode ? 'Start a match first to Go Live' : 'Go Live'}
+                disabled={creatingRoom || (!hasActiveMatch && !effectiveRoomCode)}
+                title={!hasActiveMatch && !effectiveRoomCode ? 'Start a match first to Go Live' : 'Go Live'}
                 className="bg-white text-green-700 hover:bg-green-50 font-semibold text-xs px-3 py-1.5 rounded-md shadow-sm transition flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Radio className="w-3.5 h-3.5 text-red-500" />
-                {activeRoomCode ? `Live: ${activeRoomCode}` : creatingRoom ? 'Creating...' : 'Go Live'}
+                {effectiveRoomCode ? `Live: ${effectiveRoomCode}` : creatingRoom ? 'Creating...' : 'Go Live'}
               </button>
             )}
 
@@ -144,7 +152,11 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
                   <img
                     src={session.user.image}
                     alt={session.user.name || 'User'}
-                    className="w-7 h-7 rounded-full border border-white/50"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                    className="w-7 h-7 rounded-full border border-white/50 object-cover"
                   />
                 )}
                 <span className="text-xs font-medium max-w-[100px] truncate">
@@ -170,7 +182,7 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
             )}
           </div>
 
-          {/* Mobile Menu Toggle */}
+          {/* Sidebar Toggle */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="xl:hidden p-1.5 rounded-md hover:bg-green-600 transition"
@@ -181,11 +193,56 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
         </div>
       </div>
 
-      {/* Mobile Dropdown */}
+      {/* Slide-out Sidebar */}
       {mobileMenuOpen && (
-        <div className="xl:hidden bg-green-600 px-4 py-3 space-y-3 border-t border-green-400/30">
-          {!hideNavLinks && !pathname?.startsWith('/room') && (
-            <div className="grid grid-cols-2 gap-2">
+        <div className="xl:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative w-72 max-w-[80vw] bg-green-700 text-white h-full shadow-2xl p-5 flex flex-col gap-4 overflow-y-auto z-10">
+            <div className="flex items-center justify-between border-b border-green-500/40 pb-3">
+              <span className="font-bold text-lg flex items-center gap-2">🏏 Gully Cricket</span>
+              <button onClick={() => setMobileMenuOpen(false)} className="p-1 rounded hover:bg-green-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {pathname?.startsWith('/room') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  if (typeof window !== 'undefined') {
+                    localStorage.removeItem('cric_mgmt_mode_v1');
+                  }
+                  router.push('/?choose=' + Date.now());
+                }}
+                className="text-center bg-green-800 hover:bg-green-600 py-2 rounded-md text-sm font-medium"
+              >
+                Home
+              </button>
+            )}
+            {viewerTabs && (
+              <div className="flex flex-col gap-1.5 border-b border-green-500/40 pb-3">
+                {viewerTabs.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      t.onClick();
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`text-left px-3 py-2 rounded-md text-sm font-medium ${
+                      t.active ? 'bg-amber-500 text-white font-bold' : 'bg-green-800/60 hover:bg-green-600'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!hideNavLinks && !pathname?.startsWith('/room') && (
+              <div className="flex flex-col gap-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -276,8 +333,46 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
             </button>
           </form>
 
+          {session && (
+            <div className="flex items-center gap-2.5 bg-green-800/60 px-3 py-2 rounded-lg text-xs">
+              {session.user?.image && (
+                <img
+                  src={session.user.image}
+                  alt={session.user.name || 'User'}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                  className="w-7 h-7 rounded-full border border-white/50 object-cover"
+                />
+              )}
+              <div className="min-w-0">
+                <div className="font-bold truncate">{session.user?.name}</div>
+                <div className="text-[11px] text-green-200 truncate">{session.user?.email}</div>
+              </div>
+            </div>
+          )}
+
+          {effectiveRoomCode && typeof window !== 'undefined' && (
+            <div className="bg-green-800/70 border border-white/15 rounded-lg p-2.5 space-y-1.5">
+              <div className="text-[10px] uppercase tracking-wider text-green-200 font-semibold">Shareable Link</div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-mono text-white truncate">
+                  {`${window.location.origin}/room/${effectiveRoomCode}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard.writeText(`${window.location.origin}/room/${effectiveRoomCode}`)}
+                  className="shrink-0 bg-white text-green-700 hover:bg-green-50 text-xs font-semibold px-2.5 py-1 rounded transition"
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-2 pt-1">
-            {onCreateRoom && (
+            {!hideNavLinks && onCreateRoom && (
               <button
                 onClick={() => {
                   setMobileMenuOpen(false);
@@ -287,7 +382,7 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
                 className="flex-1 bg-white text-green-700 font-semibold text-sm py-2 px-3 rounded-md flex items-center justify-center gap-1.5"
               >
                 <Radio className="w-4 h-4 text-red-500" />
-                {activeRoomCode ? `Live: ${activeRoomCode}` : creatingRoom ? 'Creating...' : 'Go Live'}
+                {effectiveRoomCode ? `Live: ${effectiveRoomCode}` : creatingRoom ? 'Creating...' : 'Go Live'}
               </button>
             )}
 
@@ -308,7 +403,8 @@ const Navbar = ({ onCreateRoom, activeRoomCode, creatingRoom, hideNavLinks = fal
                 Google Login
               </button>
             )}
-          </div>
+            </div>
+          </aside>
         </div>
       )}
     </nav>

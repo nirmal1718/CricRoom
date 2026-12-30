@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Startmatch from '@/components/Startmatch';
+import Fireworks from '@/components/Fireworks';
 import PlayerProfileModal from '@/components/PlayerProfileModal';
 import {
   createMatch,
@@ -78,6 +79,7 @@ function HomeContent() {
 
   // Room & WebSocket State
   const [activeRoomCode, setActiveRoomCode] = useState('');
+  const [showRoomBanner, setShowRoomBanner] = useState(true);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [viewerCount, setViewerCount] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -111,7 +113,7 @@ function HomeContent() {
           const socket = io({ path: '/api/socket' });
           socketRef.current = socket;
           socket.on('connect', () => {
-            socket.emit('join-room', savedRoom);
+            socket.emit('join-room', { roomCode: savedRoom, isHost: true });
           });
           socket.on('viewer-count', (count) => setViewerCount(count));
         }
@@ -188,6 +190,8 @@ function HomeContent() {
       result: m.result,
       fullInnings: m.innings,
       matchMode: m.matchMode || 'normal',
+      matchId: m.id,
+      playoffStage: m.playoffStage || '',
       tournamentName: m.tournamentName || '',
       tournamentSchedule:
         m.matchMode === 'tournament'
@@ -201,6 +205,7 @@ function HomeContent() {
         m.matchMode === 'tournament'
           ? getMatchHistory().filter((h) => h.matchMode === 'tournament' && h.tournamentName === m.tournamentName)
           : [],
+      allMatchHistory: getMatchHistory().slice(0, 20),
     };
   }, []);
 
@@ -239,7 +244,7 @@ function HomeContent() {
         const socket = io({ path: '/api/socket' });
         socketRef.current = socket;
         socket.on('connect', () => {
-          socket.emit('join-room', existingCode);
+          socket.emit('join-room', { roomCode: existingCode, isHost: true });
         });
         socket.on('viewer-count', (count) => setViewerCount(count));
       }
@@ -260,6 +265,7 @@ function HomeContent() {
       const code = data.code || data.room?.roomCode;
       if (code) {
         setActiveRoomCode(code);
+        setShowRoomBanner(true);
         if (match?.matchMode === 'tournament') {
           localStorage.setItem('cric_mgmt_tourney_room_v1', code);
         }
@@ -267,7 +273,7 @@ function HomeContent() {
         const socket = io({ path: '/api/socket' });
         socketRef.current = socket;
         socket.on('connect', () => {
-          socket.emit('join-room', code);
+          socket.emit('join-room', { roomCode: code, isHost: true });
         });
         socket.on('viewer-count', (count) => setViewerCount(count));
       }
@@ -307,21 +313,37 @@ function HomeContent() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       micStreamRef.current = stream;
-      const recorder = new MediaRecorder(stream);
-      mediaRecorderRef.current = recorder;
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0 && socketRef.current && activeRoomCode) {
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            socketRef.current.emit('voice-chunk', {
-              roomCode: activeRoomCode,
-              audio: reader.result,
-            });
-          };
-          reader.readAsDataURL(e.data);
-        }
+
+      const startSegment = () => {
+        if (!micStreamRef.current) return;
+        const recorder = new MediaRecorder(stream);
+        mediaRecorderRef.current = recorder;
+        recorder.ondataavailable = (e) => {
+          if (e.data.size > 0 && socketRef.current && activeRoomCode) {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              socketRef.current.emit('voice-chunk', {
+                roomCode: activeRoomCode,
+                audio: reader.result,
+              });
+            };
+            reader.readAsDataURL(e.data);
+          }
+        };
+        recorder.onstop = () => {
+          if (micStreamRef.current) {
+            startSegment();
+          }
+        };
+        recorder.start();
+        setTimeout(() => {
+          if (recorder.state === 'recording') {
+            recorder.stop();
+          }
+        }, 1500);
       };
-      recorder.start(1000);
+
+      startSegment();
       setMicActive(true);
     } catch {
       console.error('Microphone permission denied or not available.');
@@ -342,6 +364,7 @@ function HomeContent() {
 
     if (updated.status === 'completed') {
       saveMatchToHistory(updated);
+      persistMatchToDatabase(updated);
       updatePlayerStatsFromMatch(updated);
     } else if (updated.status === 'live' && updated._lastOverCompleted) {
       setNextBowler('');
@@ -437,8 +460,41 @@ function HomeContent() {
     setMatch(copy);
   };
 
+  const persistMatchToDatabase = (m) => {
+    if (!m) return;
+    fetch('/api/matches', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tournamentName: m.tournamentName || '',
+        teamAName: m.teamA?.name || 'Team A',
+        teamBName: m.teamB?.name || 'Team B',
+        matchMode: m.matchMode || 'normal',
+        playoffStage: m.playoffStage || '',
+        format: m.format || 'T20',
+        overs: m.overs || 20,
+        venue: m.venue || 'Local Cricket Ground',
+        status: m.status || 'completed',
+        result: m.result || '',
+        manOfTheMatch: m.manOfTheMatch || '',
+        innings: m.innings || [],
+      }),
+    }).catch(() => {});
+  };
+
   const handleConfirmWicket = (e) => {
     e.preventDefault();
+    const curInn = match.innings[match.currentInningsIndex];
+    const prevInn = match.currentInningsIndex === 1 ? match.innings[0] : null;
+    if (
+      nextBatsman &&
+      (curInn.battingCard.some((b) => b.name === nextBatsman) ||
+        curInn.bowlingCard.some((bw) => bw.name === nextBatsman) ||
+        (prevInn && prevInn.battingCard.some((b) => b.name === nextBatsman)))
+    ) {
+      alert('This player is already playing in this match (or for the other team). Please enter a unique player name.');
+      return;
+    }
     const nextUndo = [...undoStack.slice(-5), match];
     setUndoStack(nextUndo);
     try {
@@ -452,10 +508,11 @@ function HomeContent() {
     });
 
     // Replace striker with nextBatsman if match still live
-    if (updated.status === 'live' && nextBatsman.trim()) {
+    if (updated.status === 'live') {
       const inn = updated.innings[updated.currentInningsIndex];
-      inn.striker = nextBatsman.trim();
-      if (!inn.battingCard.find((b) => b.name === inn.striker)) {
+      const incoming = nextBatsman.trim() || 'Waiting for Batsman...';
+      inn.striker = incoming;
+      if (nextBatsman.trim() && !inn.battingCard.find((b) => b.name === inn.striker)) {
         inn.battingCard.push({
           name: inn.striker,
           runs: 0,
@@ -476,6 +533,7 @@ function HomeContent() {
 
     if (updated.status === 'completed') {
       saveMatchToHistory(updated);
+      persistMatchToDatabase(updated);
       updatePlayerStatsFromMatch(updated);
     } else if (updated.status === 'live' && updated._lastOverCompleted) {
       setNextBowler('');
@@ -485,7 +543,17 @@ function HomeContent() {
 
   const handleConfirmBowler = (e) => {
     e.preventDefault();
-    if (!nextBowler.trim()) return;
+    const bowlerName = nextBowler.trim();
+    if (!bowlerName) return;
+    const curInn = match.innings[match.currentInningsIndex];
+    const prevInn = match.currentInningsIndex === 1 ? match.innings[0] : null;
+    if (
+      curInn.battingCard.some((b) => b.name === bowlerName) ||
+      (prevInn && prevInn.bowlingCard.some((bw) => bw.name === bowlerName))
+    ) {
+      alert('A player cannot play for both teams in the same match.');
+      return;
+    }
     const copy = JSON.parse(JSON.stringify(match));
     const inn = copy.innings[copy.currentInningsIndex];
     inn.currentBowler = nextBowler.trim();
@@ -524,6 +592,7 @@ function HomeContent() {
       }
       copy.manOfTheMatch = computeManOfTheMatch(copy);
       saveMatchToHistory(copy);
+      persistMatchToDatabase(copy);
       updatePlayerStatsFromMatch(copy);
     }
     setMatch(copy);
@@ -551,6 +620,22 @@ function HomeContent() {
 
   const handleStartSecondInnings = (e) => {
     e.preventDefault();
+    if (
+      inn2Opener1 === inn2Opener2 ||
+      inn2Opener1 === inn2Bowler ||
+      inn2Opener2 === inn2Bowler
+    ) {
+      alert('Striker, Non-Striker, and Opening Bowler must have unique names.');
+      return;
+    }
+    const firstInnCheck = match.innings[0];
+    if (
+      firstInnCheck?.battingCard.some((b) => b.name === inn2Opener1 || b.name === inn2Opener2) ||
+      firstInnCheck?.bowlingCard.some((bw) => bw.name === inn2Bowler)
+    ) {
+      alert('A player cannot play for both teams in the same match.');
+      return;
+    }
     const copy = JSON.parse(JSON.stringify(match));
     const firstInn = copy.innings[0];
     const secondBat = firstInn.bowlingTeam;
@@ -620,7 +705,7 @@ function HomeContent() {
       <div className="min-h-screen bg-slate-100 text-slate-900">
         <Navbar onCreateRoom={handleCreateRoom} activeRoomCode={activeRoomCode} creatingRoom={creatingRoom} hideNavLinks={!homeMode} />
         <main className="w-full px-4 sm:px-8 py-6 space-y-4">
-          {activeRoomCode && (
+          {activeRoomCode && showRoomBanner && (
             <div className="bg-gradient-to-r from-emerald-900 via-green-800 to-emerald-900 text-white p-4 rounded-2xl shadow-md border border-emerald-700/60 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -630,10 +715,20 @@ function HomeContent() {
                   </span>
                   <span className="text-xs text-emerald-100 font-medium">Room Active</span>
                 </div>
-                <span className="bg-white/10 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-emerald-300" />
-                  {viewerCount} watching
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="bg-white/10 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-emerald-300" />
+                    {viewerCount} watching
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowRoomBanner(false)}
+                    title="Close"
+                    className="bg-white/10 hover:bg-white/20 text-white/80 hover:text-white w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition"
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="bg-black/25 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
@@ -675,21 +770,21 @@ function HomeContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <button
                   onClick={() => setResumePrompt('normal')}
-                  className="bg-white hover:bg-green-50 border-2 border-green-500 rounded-2xl p-6 text-left shadow-sm transition space-y-2"
+                  className="group bg-white hover:bg-gradient-to-br hover:from-green-50 hover:to-white border-2 border-green-500 rounded-2xl p-6 text-left shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 space-y-2.5"
                 >
-                  <div className="text-2xl">🏏</div>
-                  <div className="text-lg font-bold text-green-700">Normal Match</div>
-                  <p className="text-xs text-slate-500">
+                  <div className="w-11 h-11 rounded-xl bg-green-100 flex items-center justify-center text-2xl group-hover:scale-110 transition-transform">🏏</div>
+                  <div className="text-lg font-extrabold text-green-700">Normal Match</div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
                     Quick 1-on-1 match with custom teams, players, live coin toss, and full scorecard.
                   </p>
                 </button>
                 <button
                   onClick={() => setResumePrompt('tournament')}
-                  className="bg-white hover:bg-amber-50 border-2 border-amber-500 rounded-2xl p-6 text-left shadow-sm transition space-y-2"
+                  className="group bg-white hover:bg-gradient-to-br hover:from-amber-50 hover:to-white border-2 border-amber-500 rounded-2xl p-6 text-left shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 space-y-2.5"
                 >
-                  <div className="text-2xl">🏆</div>
-                  <div className="text-lg font-bold text-amber-700">Tournament</div>
-                  <p className="text-xs text-slate-500">
+                  <div className="w-11 h-11 rounded-xl bg-amber-100 flex items-center justify-center text-2xl group-hover:scale-110 transition-transform">🏆</div>
+                  <div className="text-lg font-extrabold text-amber-700">Tournament</div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
                     Multi-team tournament with auto-scheduler, Points Table, Orange &amp; Purple Cap.
                   </p>
                 </button>
@@ -716,8 +811,8 @@ function HomeContent() {
                             setHomeMode(resumePrompt);
                             setResumePrompt(null);
                           } else if (resumePrompt === 'tournament') {
+                            setHomeMode('tournament');
                             setResumePrompt(null);
-                            router.push('/tournament-setup');
                           } else {
                             setResumePrompt(null);
                             router.push('/setup');
@@ -732,7 +827,9 @@ function HomeContent() {
                           localStorage.setItem('cric_mgmt_mode_v1', resumePrompt);
                           saveActiveMatch(null);
                           if (resumePrompt === 'tournament') {
-                            clearMatchHistory();
+                            const normalOnly = getMatchHistory().filter((m) => m.matchMode !== 'tournament');
+                            localStorage.setItem('cric_mgmt_matches_v1', JSON.stringify(normalOnly));
+                            localStorage.removeItem('cric_mgmt_tournaments_v1');
                             localStorage.removeItem('cric_mgmt_tourney_room_v1');
                           }
                           setMatch(null);
@@ -802,7 +899,7 @@ function HomeContent() {
 
       <main className="w-full px-4 sm:px-8 py-4 space-y-4">
         {/* Live Room Banner */}
-        {activeRoomCode && (
+        {activeRoomCode && showRoomBanner && (
           <div className="bg-gradient-to-r from-emerald-900 via-green-800 to-emerald-900 text-white p-4 rounded-2xl shadow-md border border-emerald-700/60 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -812,10 +909,20 @@ function HomeContent() {
                 </span>
                 <span className="text-xs text-emerald-100 font-medium">Room Active</span>
               </div>
-              <span className="bg-white/10 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-emerald-300" />
-                {viewerCount} watching
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="bg-white/10 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-emerald-300" />
+                  {viewerCount} watching
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowRoomBanner(false)}
+                  title="Close"
+                  className="bg-white/10 hover:bg-white/20 text-white/80 hover:text-white w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="bg-black/25 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
@@ -869,6 +976,17 @@ function HomeContent() {
               <button onClick={handleNewMatch} className="bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded flex items-center gap-1">
                 <PlusCircle className="w-3.5 h-3.5" /> New Match
               </button>
+            </div>
+          </div>
+
+          <div className="text-center space-y-0.5">
+            {match.playoffStage && (
+              <div className="text-xs font-extrabold uppercase tracking-widest text-amber-400">
+                {match.playoffStage}
+              </div>
+            )}
+            <div className="font-extrabold text-lg sm:text-xl text-emerald-300 tracking-wide">
+              {inn.battingTeam} <span className="text-slate-400 font-normal">vs</span> {inn.bowlingTeam}
             </div>
           </div>
 
@@ -1094,9 +1212,37 @@ function HomeContent() {
 
         {/* Match Completed */}
         {match.status === 'completed' && (
-          <div className="bg-white rounded-xl shadow-md border-2 border-amber-400 p-6 text-center space-y-3">
-            <Trophy className="w-10 h-10 text-amber-500 mx-auto" />
-            <h2 className="text-2xl font-extrabold text-green-700">{match.result}</h2>
+          <div className={`bg-white rounded-xl shadow-md border-2 p-6 text-center space-y-3 ${
+            match.playoffStage?.toUpperCase() === 'FINAL'
+              ? 'border-amber-500 bg-gradient-to-b from-amber-50 via-white to-amber-50'
+              : 'border-amber-400'
+          }`}>
+            {match.playoffStage?.toUpperCase() === 'FINAL' ? (
+              <div className="space-y-2">
+                <Fireworks />
+                <div className="text-4xl animate-bounce">🏆🎉🥳</div>
+                <div className="inline-block bg-amber-500 text-white text-xs font-extrabold uppercase tracking-widest px-3 py-1 rounded-full">
+                  Tournament Champions
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-amber-700">
+                  {match.result?.split(' won ')[0]} won the tournament!
+                </h2>
+                <p className="text-sm font-semibold text-green-700">{match.result}</p>
+              </div>
+            ) : match.playoffStage ? (
+              <div className="space-y-1.5">
+                <Trophy className="w-10 h-10 text-amber-500 mx-auto" />
+                <h2 className="text-2xl font-extrabold text-amber-700">
+                  {match.result?.split(' won ')[0]} won the {match.playoffStage}!
+                </h2>
+                <p className="text-sm font-semibold text-green-700">{match.result}</p>
+              </div>
+            ) : (
+              <>
+                <Trophy className="w-10 h-10 text-amber-500 mx-auto" />
+                <h2 className="text-2xl font-extrabold text-green-700">{match.result}</h2>
+              </>
+            )}
             {match.manOfTheMatch && (
               <p className="text-sm font-semibold text-slate-600">Man of the Match: {match.manOfTheMatch}</p>
             )}
@@ -1104,25 +1250,53 @@ function HomeContent() {
               <Link href="/scorecard" className="bg-slate-800 text-white px-4 py-2 rounded-lg text-sm font-semibold">
                 View Full Scorecard
               </Link>
-              {match.matchMode === 'tournament' && (
-                <>
-                  <Link href="/matches" className="bg-amber-500 text-white px-4 py-2 rounded-lg text-sm font-semibold">
-                    Points Table
-                  </Link>
-                  <button
-                    onClick={handleStartNextTournamentMatch}
-                    className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-semibold"
-                  >
-                    Start Next Match
-                  </button>
-                </>
+              {match.matchMode === 'tournament' && (() => {
+                const tourney = getTournaments().find((t) => t.name === match.tournamentName);
+                const hist = getMatchHistory();
+                const hasMoreLeague = tourney?.schedule?.some(
+                  (m) =>
+                    !hist.some(
+                      (h) =>
+                        !h.rematched &&
+                        ((h.teamA?.name?.trim().toLowerCase() === m.teamA.trim().toLowerCase() &&
+                          h.teamB?.name?.trim().toLowerCase() === m.teamB.trim().toLowerCase()) ||
+                          (h.teamA?.name?.trim().toLowerCase() === m.teamB.trim().toLowerCase() &&
+                            h.teamB?.name?.trim().toLowerCase() === m.teamA.trim().toLowerCase()))
+                    )
+                );
+                return (
+                  <>
+                    <Link href="/matches" className="bg-amber-500 text-white px-4 py-2 rounded-lg text-sm font-semibold">
+                      Points Table
+                    </Link>
+                    {hasMoreLeague ? (
+                      <button
+                        onClick={handleStartNextTournamentMatch}
+                        className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-semibold"
+                      >
+                        Start Next Match
+                      </button>
+                    ) : (
+                      <Link
+                        href="/scheduled"
+                        className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-semibold"
+                      >
+                        Next →
+                      </Link>
+                    )}
+                  </>
+                );
+              })()}
+              {match.matchMode !== 'tournament' && (
+                <button onClick={handleRematch} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold">
+                  Rematch
+                </button>
               )}
-              <button onClick={handleRematch} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold">
-                Rematch
-              </button>
-              <button onClick={handleNewMatch} className="bg-slate-200 text-slate-800 px-4 py-2 rounded-lg text-sm font-semibold">
-                New Match
-              </button>
+              {match.matchMode !== 'tournament' && (
+                <button onClick={handleNewMatch} className="bg-slate-200 hover:bg-slate-300 text-slate-800 px-4 py-2 rounded-lg text-sm font-semibold">
+                  New Match
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1152,7 +1326,7 @@ function HomeContent() {
                     : 'bg-slate-100 text-slate-700 border-slate-300'
                 }`}
               >
-                {audioEnabled ? '🔊 Audio ON' : '🔇 Audio OFF'}
+                {audioEnabled ? '🔊 AI Commentary ON' : '🔇 AI Commentary OFF'}
               </button>
             </div>
           </div>
@@ -1226,15 +1400,15 @@ function HomeContent() {
               </div>
             )}
             <div>
-              <label className="text-xs font-bold uppercase text-slate-500">Next Batsman</label>
+              <label className="text-xs font-bold uppercase text-slate-500">Next Batsman *</label>
               <input
                 type="text"
+                required
                 list="next-bat-list"
                 value={nextBatsman}
                 onChange={(e) => setNextBatsman(e.target.value)}
                 placeholder="New batsman name"
                 className="w-full border rounded-md px-3 py-2 text-sm mt-1"
-                required
               />
               <datalist id="next-bat-list">
                 {batTeamObj?.players?.map((p) => (

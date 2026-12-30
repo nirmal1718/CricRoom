@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { getTeams, saveTournament, getMatchHistory, getTournaments } from '@/lib/cricketStore';
 import { Coins, Play, MapPin } from 'lucide-react';
 
@@ -12,6 +13,10 @@ const FORMAT_PRESETS = {
 };
 
 export default function Startmatch({ onStartMatch, initialTournamentMatch = null, initialMode = 'normal', forceNew = false }) {
+  const searchParams = useSearchParams();
+  const playoffStage = searchParams.get('playoff');
+  const playoffTeamA = searchParams.get('teamA');
+  const playoffTeamB = searchParams.get('teamB');
   const [teams, setTeams] = useState([]);
   const [matchMode, setMatchMode] = useState(initialTournamentMatch ? 'tournament' : initialMode);
 
@@ -43,6 +48,7 @@ export default function Startmatch({ onStartMatch, initialTournamentMatch = null
 
   const [teamAName, setTeamAName] = useState(initialTournamentMatch?.match?.teamA || 'Team A');
   const [teamBName, setTeamBName] = useState(initialTournamentMatch?.match?.teamB || 'Team B');
+  const [selectedMatchType, setSelectedMatchType] = useState(initialTournamentMatch?.match?.matchType || '');
 
   // Coin toss state
   const [callingTeam, setCallingTeam] = useState('A');
@@ -85,10 +91,15 @@ export default function Startmatch({ onStartMatch, initialTournamentMatch = null
                       h.teamB?.name?.trim().toLowerCase() === m.teamA.trim().toLowerCase())
                 )
             ) || latest.schedule[0];
-          if (firstPending) {
+          if (playoffTeamA && playoffTeamB) {
+            setTeamAName(playoffTeamA);
+            setTeamBName(playoffTeamB);
+            setTossWinner(playoffTeamA);
+          } else if (firstPending) {
             setTeamAName(firstPending.teamA);
             setTeamBName(firstPending.teamB);
             setTossWinner(firstPending.teamA);
+            setSelectedMatchType(firstPending.matchType || '');
           }
         }
       }
@@ -197,6 +208,7 @@ export default function Startmatch({ onStartMatch, initialTournamentMatch = null
     onStartMatch({
       matchMode,
       tournamentName,
+      playoffStage: playoffStage || (selectedMatchType && selectedMatchType !== 'League Match' ? selectedMatchType : ''),
       format,
       overs: Number(overs) || 20,
       maxOversPerBowler: Number(maxOversPerBowler) || 4,
@@ -216,6 +228,9 @@ export default function Startmatch({ onStartMatch, initialTournamentMatch = null
     teamAName.trim() &&
     teamBName.trim() &&
     teamAName.trim().toLowerCase() === teamBName.trim().toLowerCase();
+
+  const hasDuplicatePlayers =
+    opener1 === opener2 || opener1 === openingBowler || opener2 === openingBowler;
 
   return (
     <form onSubmit={handleSubmit} className="bg-white rounded-2xl shadow-lg border border-slate-200 p-5 sm:p-6 space-y-5 max-w-2xl mx-auto">
@@ -264,20 +279,34 @@ export default function Startmatch({ onStartMatch, initialTournamentMatch = null
       {/* Format & Overs (shown in Normal mode or Tournament Step 2) */}
       {(matchMode !== 'tournament' || tourneyStep === 2) && (
       <>
-      {matchMode === 'tournament' && scheduledMatches.length > 0 && (
+      {matchMode === 'tournament' && playoffStage ? (
+        <div className="bg-gradient-to-r from-amber-500 to-amber-600 text-white rounded-xl p-5 text-center shadow-md space-y-1">
+          <div className="text-xs font-bold uppercase tracking-widest text-amber-100">🏆 Tournament Playoff</div>
+          <div className="text-2xl sm:text-3xl font-extrabold tracking-wide">{playoffStage}</div>
+          <div className="text-base sm:text-lg font-bold pt-1">
+            {teamAName} <span className="text-amber-200 font-normal">vs</span> {teamBName}
+          </div>
+        </div>
+      ) : matchMode === 'tournament' && scheduledMatches.length > 0 && (
         <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-3 space-y-1.5">
           <div className="text-[11px] font-bold uppercase text-amber-800">
             Scheduled Matches (Click a match to load teams)
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto">
-            {scheduledMatches.map((m) => {
-              const isDone = completedHistory.some(
+            {scheduledMatches.map((m, idx) => {
+              const pairKey = [m.teamA.trim().toLowerCase(), m.teamB.trim().toLowerCase()].sort().join('|');
+              const occurrenceInSchedule = scheduledMatches
+                .slice(0, idx + 1)
+                .filter((x) => [x.teamA.trim().toLowerCase(), x.teamB.trim().toLowerCase()].sort().join('|') === pairKey)
+                .length;
+              const completedCountForPair = completedHistory.filter(
                 (h) =>
+                  !h.rematched &&
                   h.matchMode === 'tournament' &&
                   (h.tournamentName || '') === tournamentName.trim() &&
-                  ((h.teamA?.name === m.teamA && h.teamB?.name === m.teamB) ||
-                    (h.teamA?.name === m.teamB && h.teamB?.name === m.teamA))
-              );
+                  [h.teamA?.name?.trim().toLowerCase(), h.teamB?.name?.trim().toLowerCase()].sort().join('|') === pairKey
+              ).length;
+              const isDone = completedCountForPair >= occurrenceInSchedule;
               return (
                 <button
                   key={m.matchNo}
@@ -286,12 +315,19 @@ export default function Startmatch({ onStartMatch, initialTournamentMatch = null
                     setTeamAName(m.teamA);
                     setTeamBName(m.teamB);
                     setTossWinner(m.teamA);
+                    setSelectedMatchType(m.matchType || '');
                   }}
                   className={`text-left border rounded-md px-2.5 py-1.5 text-xs flex items-center justify-between gap-2 ${
                     isDone ? 'bg-green-50 border-green-300' : 'bg-white hover:bg-amber-100 border-amber-200'
                   }`}
                 >
-                  <span className="font-bold text-amber-700">M{m.matchNo}</span>
+                  <span className="font-bold text-amber-700 flex items-center gap-1">
+                    <span>M{m.matchNo}</span>
+                    {m.matchType === 'Qualifier' && <span className="bg-amber-500 text-white text-[10px] px-1.5 py-0.5 rounded">Q</span>}
+                    {m.matchType === 'Eliminator' && <span className="bg-purple-600 text-white text-[10px] px-1.5 py-0.5 rounded">E</span>}
+                    {m.matchType === 'Semi Final' && <span className="bg-blue-600 text-white text-[10px] px-1.5 py-0.5 rounded">SF</span>}
+                    {m.matchType === 'Final' && <span className="bg-red-600 text-white text-[10px] px-1.5 py-0.5 rounded">F</span>}
+                  </span>
                   <span className="font-medium flex-1 truncate">{m.teamA} vs {m.teamB}</span>
                   {isDone && (
                     <span className="bg-green-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
@@ -579,9 +615,14 @@ export default function Startmatch({ onStartMatch, initialTournamentMatch = null
         </div>
       </div>
 
+      {hasDuplicatePlayers && (
+        <p className="text-xs text-red-600 font-medium">
+          Striker, Non-Striker, and Opening Bowler must have unique names.
+        </p>
+      )}
       <button
         type="submit"
-        disabled={Boolean(isSameTeam)}
+        disabled={Boolean(isSameTeam) || hasDuplicatePlayers}
         className="w-full bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl shadow-sm transition flex items-center justify-center gap-2"
       >
         <Play className="w-4 h-4" />

@@ -15,6 +15,17 @@ export default function ScorecardPage() {
   const [selectedPlayer, setSelectedPlayer] = useState(null);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const matchId = params.get('matchId');
+    if (matchId) {
+      const found = getMatchHistory().find((m) => String(m.id) === String(matchId));
+      if (found) {
+        setMatch(found);
+        setTab(0);
+        setHydrated(true);
+        return;
+      }
+    }
     const active = getActiveMatch();
     if (active) {
       setMatch(active);

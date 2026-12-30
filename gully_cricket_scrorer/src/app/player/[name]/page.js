@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { getMatchHistory, getActiveMatch } from '@/lib/cricketStore';
@@ -10,13 +10,43 @@ import { ArrowLeft, User } from 'lucide-react';
 export default function PlayerProfilePage() {
   const params = useParams();
   const router = useRouter();
+  const [hydrated, setHydrated] = useState(false);
   const playerName = decodeURIComponent(String(params?.name || ''));
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
 
   const profile = useMemo(() => {
     if (!playerName) return null;
     const history = getMatchHistory();
     const active = getActiveMatch();
-    const allMatches = active ? [active, ...history.filter((m) => m.id !== active.id)] : history;
+    let allMatches = active ? [active, ...history.filter((m) => m.id !== active.id)] : [...history];
+
+    if (typeof window !== 'undefined') {
+      try {
+        const rawViewer = localStorage.getItem('cric_mgmt_viewer_match_v1');
+        if (rawViewer) {
+          const vm = JSON.parse(rawViewer);
+          if (vm?.fullInnings && allMatches.length === 0) {
+            const extraHist = vm.allMatchHistory || vm.tournamentHistory || [];
+            const alreadyInHist = vm.matchId && extraHist.some((h) => h.id === vm.matchId);
+            allMatches = alreadyInHist
+              ? [...extraHist]
+              : [
+                  {
+                    id: vm.matchId || 'viewer-live',
+                    format: 'Live',
+                    teamA: { name: vm.batteam || 'Team A' },
+                    teamB: { name: vm.bowlteam || 'Team B' },
+                    innings: vm.fullInnings,
+                  },
+                  ...extraHist,
+                ];
+          }
+        }
+      } catch {}
+    }
 
     const cleanTarget = playerName;
     let matches = 0;
@@ -85,6 +115,14 @@ export default function PlayerProfilePage() {
     const avg = outs > 0 ? (runs / outs).toFixed(2) : runs > 0 ? `${runs}.00` : '0.00';
     return { matches, runs, balls, fours, sixes, fifties, hundreds, avg, highScore, wickets, ballsBowled, runsConceded, matchLogs };
   }, [playerName]);
+
+  if (!hydrated) {
+    return (
+      <div className="min-h-screen bg-slate-100 text-slate-900">
+        <Navbar />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
