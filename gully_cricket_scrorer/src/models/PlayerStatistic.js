@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 const PlayerStatisticSchema = new mongoose.Schema(
   {
     playerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Player', default: null },
+    ownerEmail: { type: String, default: '', lowercase: true, trim: true, index: true },
     playerName: { type: String, required: true, index: true },
     format: { type: String, default: 'T20' },
     matches: { type: Number, default: 0 },

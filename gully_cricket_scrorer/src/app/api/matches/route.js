@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { connectDB } from '@/lib/mongodb';
 import Match from '@/models/Match';
 import Innings from '@/models/Innings';
@@ -18,6 +20,8 @@ export async function GET() {
 export async function POST(req) {
   try {
     await connectDB();
+    const session = await getServerSession(authOptions);
+    const ownerEmail = (session?.user?.email || '').toLowerCase();
     const body = await req.json();
     const {
       tournamentName = '',
@@ -106,9 +110,9 @@ export async function POST(req) {
       }
     }
 
-    // Update permanent PlayerStatistic collection
+    // Update permanent PlayerStatistic collection scoped per user
     for (const [playerName, s] of playersInMatch.entries()) {
-      const existing = await PlayerStatistic.findOne({ playerName, format });
+      const existing = await PlayerStatistic.findOne({ ownerEmail, playerName, format });
       if (existing) {
         existing.matches += 1;
         existing.runs += s.runs;
@@ -122,6 +126,7 @@ export async function POST(req) {
         await existing.save();
       } else {
         await PlayerStatistic.create({
+          ownerEmail,
           playerName,
           format,
           matches: 1,

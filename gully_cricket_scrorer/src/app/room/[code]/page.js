@@ -406,7 +406,7 @@ export default function LiveRoomPage() {
                           <div key={p.name} className="flex items-center justify-between text-sm py-1 border-b border-slate-100 last:border-0">
                             <div>
                               <span className="font-bold text-slate-400 mr-2">#{idx + 1}</span>
-                              <Link href={`/player/${encodeURIComponent(p.name)}`} className="font-semibold hover:underline">
+                              <Link href={`/player/${encodeURIComponent(p.name)}?viewer=1`} className="font-semibold hover:underline">
                                 {p.name}
                               </Link>
                               <span className="text-xs text-slate-400 ml-1.5">({p.team})</span>
@@ -427,7 +427,7 @@ export default function LiveRoomPage() {
                           <div key={p.name} className="flex items-center justify-between text-sm py-1 border-b border-slate-100 last:border-0">
                             <div>
                               <span className="font-bold text-slate-400 mr-2">#{idx + 1}</span>
-                              <Link href={`/player/${encodeURIComponent(p.name)}`} className="font-semibold hover:underline">
+                              <Link href={`/player/${encodeURIComponent(p.name)}?viewer=1`} className="font-semibold hover:underline">
                                 {p.name}
                               </Link>
                               <span className="text-xs text-slate-400 ml-1.5">({p.team})</span>
@@ -518,7 +518,7 @@ export default function LiveRoomPage() {
                           {inn.battingCard?.map((b, i) => (
                             <tr key={i}>
                               <td className="py-2 px-3 font-semibold">
-                                <Link href={`/player/${encodeURIComponent(b.name)}`} className="hover:underline">
+                                <Link href={`/player/${encodeURIComponent(b.name)}?viewer=1`} className="hover:underline">
                                   {b.name}
                                 </Link>
                               </td>
@@ -550,7 +550,7 @@ export default function LiveRoomPage() {
                           {inn.bowlingCard?.map((bw, i) => (
                             <tr key={i}>
                               <td className="py-2 px-3 font-semibold">
-                                <Link href={`/player/${encodeURIComponent(bw.name)}`} className="hover:underline">
+                                <Link href={`/player/${encodeURIComponent(bw.name)}?viewer=1`} className="hover:underline">
                                   {bw.name}
                                 </Link>
                               </td>
@@ -841,7 +841,7 @@ export default function LiveRoomPage() {
                           <div key={p.name} className="flex items-center justify-between text-sm py-1 border-b border-slate-100 last:border-0">
                             <div>
                               <span className="font-bold text-slate-400 mr-2">#{idx + 1}</span>
-                              <Link href={`/player/${encodeURIComponent(p.name)}`} className="font-semibold hover:underline">
+                              <Link href={`/player/${encodeURIComponent(p.name)}?viewer=1`} className="font-semibold hover:underline">
                                 {p.name}
                               </Link>
                               <span className="text-xs text-slate-400 ml-1.5">({p.team})</span>
@@ -862,7 +862,7 @@ export default function LiveRoomPage() {
                           <div key={p.name} className="flex items-center justify-between text-sm py-1 border-b border-slate-100 last:border-0">
                             <div>
                               <span className="font-bold text-slate-400 mr-2">#{idx + 1}</span>
-                              <Link href={`/player/${encodeURIComponent(p.name)}`} className="font-semibold hover:underline">
+                              <Link href={`/player/${encodeURIComponent(p.name)}?viewer=1`} className="font-semibold hover:underline">
                                 {p.name}
                               </Link>
                               <span className="text-xs text-slate-400 ml-1.5">({p.team})</span>
@@ -953,7 +953,7 @@ export default function LiveRoomPage() {
                           {inn.battingCard?.map((b, i) => (
                             <tr key={i}>
                               <td className="py-2 px-3 font-semibold">
-                                <Link href={`/player/${encodeURIComponent(b.name)}`} className="hover:underline">
+                                <Link href={`/player/${encodeURIComponent(b.name)}?viewer=1`} className="hover:underline">
                                   {b.name}
                                 </Link>
                               </td>
@@ -985,7 +985,7 @@ export default function LiveRoomPage() {
                           {inn.bowlingCard?.map((bw, i) => (
                             <tr key={i}>
                               <td className="py-2 px-3 font-semibold">
-                                <Link href={`/player/${encodeURIComponent(bw.name)}`} className="hover:underline">
+                                <Link href={`/player/${encodeURIComponent(bw.name)}?viewer=1`} className="hover:underline">
                                   {bw.name}
                                 </Link>
                               </td>

@@ -25,10 +25,11 @@ export default function PlayerProfilePage() {
 
     if (typeof window !== 'undefined') {
       try {
+        const isViewer = window.location.search.includes('viewer=1');
         const rawViewer = localStorage.getItem('cric_mgmt_viewer_match_v1');
         if (rawViewer) {
           const vm = JSON.parse(rawViewer);
-          if (vm?.fullInnings && allMatches.length === 0) {
+          if (vm?.fullInnings && (isViewer || allMatches.length === 0)) {
             const extraHist = vm.allMatchHistory || vm.tournamentHistory || [];
             const alreadyInHist = vm.matchId && extraHist.some((h) => h.id === vm.matchId);
             allMatches = alreadyInHist
